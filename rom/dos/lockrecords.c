@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2013, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -54,14 +54,17 @@
 
     while (BADDR(recArray->rec_FH) != NULL)
     {
-        BPTR temp;
-
         if (!LockRecord(recArray->rec_FH, recArray->rec_Offset,
                         recArray->rec_Length, recArray->rec_Mode, timeout))
         {
-            temp = recArray->rec_FH;
+            SIPTR error = IoErr();
+            BPTR fh = recArray->rec_FH;
+
+            /* End the list before the record we could not lock. */
+            recArray->rec_FH = BNULL;
             UnLockRecords(rLock);
-            recArray->rec_FH = temp;
+            recArray->rec_FH = fh;
+            SetIoErr(error);
 
             return DOSFALSE;
         }
