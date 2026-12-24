@@ -893,16 +893,28 @@ UBYTE td_read(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskBase *tdb)
 
                 smallestsectorneeded = (offset / 512) % tdu->tdu_sectors;
                 largestsectorneeded = smallestsectorneeded + len / 512;
-                if (largestsectorneeded > tdu->tdu_sectors || len / 512 > tdu->tdu_sectors) {
+                if (largestsectorneeded > tdu->tdu_sectors || len / 512 > tdu->tdu_sectors)
+                        largestsectorneeded = tdu->tdu_sectors;
+                totalsectorsneeded = largestsectorneeded - smallestsectorneeded;
+
+                /* A read spanning unwritten sectors would otherwise retry
+                 * from disk and discard the dirty sectors of this track. */
+                if (tdb->td_dirty) {
+                        ULONG mask = (1UL << largestsectorneeded) - (1UL << smallestsectorneeded);
+                        if ((tdb->td_sectorbits & mask) != mask) {
+                                err = td_flush(tdu, tdb);
+                                if (err)
+                                        break;
+                        }
+                }
+                if (len / 512 > totalsectorsneeded) {
                         UBYTE nexttrack = track + 1;
                         if (nexttrack < 160) {
                                 // start stepping to next track in advance (pointless but..)
                                 td_seek_nowait(tdu, nexttrack >> 1, nexttrack & 1, tdb);
                                 seeking = 1;
                         }
-                        largestsectorneeded = tdu->tdu_sectors;
                 }
-                totalsectorsneeded = largestsectorneeded - smallestsectorneeded;
 
                 sectorsdone = 0;
                 for (sec = smallestsectorneeded; sec < largestsectorneeded; sec++) {

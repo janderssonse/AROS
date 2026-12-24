@@ -1,0 +1,13 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+# Manual test on a disposable disk, also usable on a ROM-only boot.
+USER_LDFLAGS := -static
+
+#MM test-devices-trackdisk : includes linklibs
+
+%build_progs mmake=test-devices-trackdisk \
+    files=partialread targetdir=$(AROS_TESTS)/devices/trackdisk
+
+%common
