@@ -65,6 +65,10 @@ FILES := \
     typeretry \
     waitforchar
 
+ifeq ($(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU),amiga-m68k)
+FILES += systemstack
+endif
+
 PURE_FILES := \
     exit \
     isfilesystem \

@@ -421,9 +421,11 @@
                                isAsynch ? (IPTR)BNULL :
                                (IPTR)me->pr_ConsoleTask, tags);
 #ifdef __mc68000
-        /* Shell-seg itself peaks below 2 KB during CD32 boot. Commands
-         * retain the conservative 8 KB m68k process default. */
-        proctags[16].ti_Data = 4096;
+        /* Keep the boot shell's small stack request. System commands
+         * inherit their command stack separately in CliInit. */
+        BOOL isSystem = cliType == CLI_SYSTEM || cliType == CLI_ASYSTEM;
+        struct TagItem *stackTag = isSystem ? FindTagItem(NP_StackSize, newtags) : NULL;
+        proctags[16].ti_Data = stackTag ? stackTag->ti_Data : 4096;
 #endif
 
         static const Tag filterList[] =
@@ -462,6 +464,11 @@
                 struct ExtArg *ea = AllocMem(sizeof(struct ExtArg), MEMF_PUBLIC | MEMF_CLEAR);
 
                 ea->ea_CES = ses;
+#ifdef __mc68000
+                if (isSystem && !stackTag) {
+                    ea->ea_Flags |= EAF_INHERITSTACK;
+                }
+#endif
                 if (isAsynch || ses_opened)
                     ea->ea_Flags |= EAF_CLOSECES;
                 if (commandlen && cliType == CLI_BOOT)
