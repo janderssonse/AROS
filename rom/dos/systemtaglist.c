@@ -69,6 +69,10 @@
         found, the shell will return an error code, usually RETURN_ERROR.
 
     NOTES
+        SYS_CliNumPtr is written only after successful shell initialization.
+        A command can itself return -1, so the return code alone cannot
+        distinguish that case from a failed launch.
+
         You must close the input and output filehandles yourself (if needed)
         after System() returns if they were specified via SYS_Input or
         SYS_Output (also, see below).
@@ -453,14 +457,19 @@
 
         dp = AllocDosObject(DOS_STDPKT, NULL);
         if (dp) {
-            cliproc = CreateNewProc(proctags);
+            struct ExtArg *ea = AllocMem(sizeof(struct ExtArg), MEMF_PUBLIC | MEMF_CLEAR);
 
-            if (cliproc)
+            if (!ea)
+                SetIoErr(ERROR_NO_FREE_STORE);
+            else if ((cliproc = CreateNewProc(proctags)))
             {
                 SIPTR oldSignal = 0;
                 struct FileHandle *fh = NULL;
-                struct ExtArg *ea = AllocMem(sizeof(struct ExtArg), MEMF_PUBLIC | MEMF_CLEAR);
+                LONG cliNum = cliproc->pr_TaskNum;
 
+                /* CliInit may assign a number. The child can exit as soon
+                   as it replies, so keep the result in the parent. */
+                ea->ea_CliNumPtr = &cliNum;
                 ea->ea_CES = ses;
                 if (isAsynch || ses_opened)
                     ea->ea_Flags |= EAF_CLOSECES;
@@ -498,7 +507,6 @@
                 dp->dp_Arg3 = (IPTR)sos;        /* Output */
                 dp->dp_Arg7 = (IPTR)ea;         /* AROS extension information*/
                 dp->dp_Arg4 = (IPTR)cis;        /* Arguments & Script*/
-                dupdir = BNULL;                 /* the shell owns it now */
 
                 /* The rest of the packet depends on the cliType. */
                 if (cliType == CLI_NEWCLI) {
@@ -525,29 +533,28 @@
                 if (WaitPkt() != dp)
                     Alert(AN_QPktFail);
 
-                /* The shell has run CliInit by the time it replies the
-                   startup packet, so its CLI number is valid here. */
-                {
+                /* CliInit also replies on failure. Only publish a number
+                   if initialization succeeded. A BCPL CLI can be zero. */
+                if (dp->dp_Type != CLI_INVALID) {
                     LONG *cliNumPtr = (LONG *)GetTagData(SYS_CliNumPtr, (IPTR)NULL, tags);
 
                     if (cliNumPtr)
-                        *cliNumPtr = cliproc->pr_TaskNum;
+                        *cliNumPtr = cliNum;
+                    rc = dp->dp_Res1;
+                    dupdir = BNULL;
+                    cis_opened = FALSE;
+                    if (isAsynch)
+                        sis_opened = sos_opened = ses_opened = FALSE;
                 }
 
                 if (fh && oldSignal) {
                     DoPkt(fh->fh_Type, ACTION_CHANGE_SIGNAL, (SIPTR)fh->fh_Arg1, oldSignal, 0, 0, 0);
                 }
 
-                rc = dp->dp_Res1;
                 SetIoErr(dp->dp_Res2);
-
-                cis_opened = FALSE;
-                if (isAsynch) {
-                    sis_opened    =
-                    sos_opened    =
-                    ses_opened    = FALSE;
-                }
             }
+            else
+                FreeMem(ea, sizeof(struct ExtArg));
 
             FreeDosObject(DOS_STDPKT, dp);
         }
@@ -622,7 +629,6 @@ LONG internal_RunBootShell(BPTR shellseg, BPTR sis, BPTR sos, BPTR script, struc
         dp->dp_Arg6 = 1;
         dp->dp_Arg7 = (IPTR)ea;         /* freed by CliInitRun() */
         ea = NULL;
-        currdir = BNULL;                /* handed to CliInitRun() */
 
         /* Detach the old directory before CliInitRun installs the duplicate.
          * Only free an owned lock: a borrowed lock may belong to SYS: or
@@ -642,6 +648,8 @@ LONG internal_RunBootShell(BPTR shellseg, BPTR sis, BPTR sos, BPTR script, struc
         if (GetMsg(replyport) != dp->dp_Link)
             Alert(AN_QPktFail);
 
+        if (dp->dp_Type != CLI_INVALID)
+            currdir = BNULL;
         rc = dp->dp_Res1;
         SetIoErr(dp->dp_Res2);
     }

@@ -146,6 +146,9 @@ ULONG internal_CliInitAny(struct DosPacket *dp, APTR DOSBase)
         cli = AllocDosObject(DOS_CLI, NULL);
         if (cli == NULL) {
             if (dp) {
+                if (dp->dp_Arg7)
+                    FreeMem((APTR)dp->dp_Arg7, sizeof(struct ExtArg));
+                dp->dp_Type = CLI_INVALID;
                 ReplyPkt(dp, DOSFALSE, ERROR_NO_FREE_STORE);
                 SetIoErr((SIPTR)me);
             } else {
@@ -180,11 +183,6 @@ ULONG internal_CliInitAny(struct DosPacket *dp, APTR DOSBase)
         newdir = (BPTR)dp->dp_Arg5;
     }
 
-    olddir = CurrentDir(newdir);
-    if (olddir && (me->pr_Flags & PRF_FREECURRDIR)) {
-        UnLock(olddir);
-    }
-
     /* dp_Arg2 is the StandardInput  */
     cis = (BPTR)dp->dp_Arg2;
 
@@ -206,10 +204,8 @@ ULONG internal_CliInitAny(struct DosPacket *dp, APTR DOSBase)
     if (cis == BNULL)
         cis = cas;
 
-    if (cis == BNULL) {
-        SetIoErr((SIPTR)me);
-        goto exit;
-    }
+    if (cis == BNULL)
+        goto failed;
 
     if (IsInteractive(cis)) {
         D(bug("%s: Setting ConsoleTask based on cli_StandardInput\n", __func__));
@@ -221,8 +217,8 @@ ULONG internal_CliInitAny(struct DosPacket *dp, APTR DOSBase)
         D(bug("%s: No StandardOutput provided. Synthesize one.\n", __func__));
         cos = open_default_output(DOSBase);
         if (cos == BNULL) {
-            SetIoErr((SIPTR)me);
-            goto exit;
+            dp->dp_Res2 = IoErr();
+            goto failed;
         }
         flags |= FNF_RUNOUTPUT;
     }
@@ -231,11 +227,16 @@ ULONG internal_CliInitAny(struct DosPacket *dp, APTR DOSBase)
         D(bug("%s: No StandardError provided. Synthesize one.\n", __func__));
         ces = open_default_output(DOSBase);
         if (ces == BNULL) {
-            SetIoErr((SIPTR)me);
-            goto exit;
+            dp->dp_Res2 = IoErr();
+            goto failed;
         }
         me->pr_Flags |= PRF_CLOSECLIERROR;
     }
+
+    /* A failed startup leaves NP_CurrentDir with the caller. */
+    olddir = CurrentDir(newdir);
+    if (olddir && (me->pr_Flags & PRF_FREECURRDIR))
+        UnLock(olddir);
 
     if (ea->ea_Flags & EAF_CLOSECES)
         me->pr_Flags |= PRF_CLOSECLIERROR;
@@ -327,8 +328,10 @@ ULONG internal_CliInitAny(struct DosPacket *dp, APTR DOSBase)
     if (ea->ea_Flags & EAF_INITIALCOMMAND)
         flags |= FNF_INITIALCOMMAND;
     D(bug("= flags:%p (Type %d)\n", flags, Type));
+    if (ea->ea_CliNumPtr)
+        *ea->ea_CliNumPtr = me->pr_TaskNum;
 
-exit:
+reply:
     if (!(flags & FNF_VALIDFLAGS))
         PutMsg(dp->dp_Port, dp->dp_Link);
     FreeMem(ea, sizeof(struct ExtArg));
@@ -336,4 +339,14 @@ exit:
     D(bug("%s: Flags = 0x%08x\n", __func__, flags));
 
     return flags;
+
+failed:
+    if (flags & FNF_RUNOUTPUT) {
+        Close(cos);
+    }
+    flags = 0;
+    dp->dp_Res1 = DOSFALSE;
+    SetIoErr((SIPTR)me);
+    dp->dp_Type = CLI_INVALID;
+    goto reply;
 }

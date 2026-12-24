@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2013, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Execute a CLI command
 */
@@ -15,7 +15,7 @@
     NAME */
 #include <proto/dos.h>
 
-        AROS_LH3(BOOL, Execute,
+        AROS_LH3(LONG, Execute,
 
 /*  SYNOPSIS */
         AROS_LHA(CONST_STRPTR, string, D1),
@@ -44,8 +44,8 @@
         output - stream to use as output (may be NULL)
 
     RESULT
-        Boolean telling whether Execute() could find and start the specified
-        command(s). (This is NOT the return code of the command(s).)
+        DOSTRUE if the shell was started, DOSFALSE otherwise. This is
+        independent of the return code of the command(s).
 
     NOTES
 
@@ -58,16 +58,14 @@
     SystemTagList()
 
     INTERNALS
-        To get the right result, the function ExecCommand() (used by both
-        Execute() and SystemTagList()) uses NP_Synchronous to wait for the
-        commands to finish. This is not the way AmigaOS does it as
-        NP_Synchronous is not implemented (but defined).
+        SystemTagList() supplies the CLI number only after successful
+        initialization. The command's own return code may be -1.
 
 *****************************************************************************/
 {
     AROS_LIBFUNC_INIT
 
-    LONG           result;
+    LONG cliNum = -1;
     struct TagItem tags[] =
     {
         { SYS_Background, TRUE         },
@@ -75,6 +73,7 @@
         { SYS_Input,      (IPTR)input  },
         { SYS_Output,     (IPTR)output },
         { SYS_Error,      (IPTR)NULL   },
+        { SYS_CliNumPtr,  (IPTR)&cliNum },
         { TAG_DONE,       0            }
     };
 
@@ -89,12 +88,10 @@
     if ((!string || string[0] == 0) && input == BNULL && output == BNULL)
         string = "Run NewShell";
 
-    result = SystemTagList(string, tags);
+    /* A command can itself return -1. A BCPL shell can have CLI number 0. */
+    SystemTagList(string, tags);
 
-    if(result == 0)
-        return DOSTRUE;
-    else
-        return DOSFALSE;
+    return cliNum != -1 ? DOSTRUE : DOSFALSE;
 
     AROS_LIBFUNC_EXIT
 } /* Execute */

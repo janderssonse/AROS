@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2011, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -17,6 +17,7 @@ struct ExtArg
 {
     BPTR    ea_CES;
     LONG    ea_Flags;
+    LONG   *ea_CliNumPtr;
 };
 
 #define EAF_CLOSECES (1L << 0)

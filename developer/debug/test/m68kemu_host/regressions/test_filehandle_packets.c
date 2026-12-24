@@ -410,6 +410,7 @@ static IPTR tag_value(ULONG wanted, struct TagItem *tags)
 }
 
 static BPTR shell_output;
+static LONG shell_cli = 21, shell_result = 17;
 static IPTR shell_input, shell_script, shell_scalar, shell_console;
 static const ULONG scalar_tag = TAG_USER + 900;
 static LONG SystemTagList(CONST_STRPTR cmd, struct TagItem *tags)
@@ -420,8 +421,9 @@ static LONG SystemTagList(CONST_STRPTR cmd, struct TagItem *tags)
     shell_script = tag_value(SYS_ScriptInput, tags);
     shell_scalar = tag_value(scalar_tag, tags);
     shell_console = tag_value(NP_ConsoleTask, tags);
-    *(LONG *)FindTagItem(SYS_CliNumPtr, tags)->ti_Data = 21;
-    return 17;
+    if (shell_cli != -1)
+        *(LONG *)FindTagItem(SYS_CliNumPtr, tags)->ti_Data = shell_cli;
+    return shell_result;
 }
 
 /* No process of the program uses a lock here: a slot ends with the
@@ -1136,6 +1138,36 @@ static void test_legacy_and_locks(struct M68KEmuContext *ctx)
 #endif
 }
 
+static void test_child_directory(struct M68KEmuContext *ctx)
+{
+    struct Registers cpu = { .d = {0, NAME, TAGS} };
+    const BPTR dir = UINT64_C(0x103007020);
+    ULONG lock = m68k_bptr_out(ctx, dir);
+    ULONG slot = (lock - M68KEMU_HANDLE_BASE) / 4;
+
+    ctx->handle_lock[slot] = M68KEMU_LOCK_OWNED;
+    ctx->handle_owned[slot] = 1;
+    put_tag(ctx, TAGS, NP_CurrentDir, lock);
+    put_tag(ctx, TAGS + 8, SYS_CliNumPtr, CLI_NUM);
+    put_tag(ctx, TAGS + 16, TAG_DONE, 0);
+    m68k_write32(ctx, CLI_NUM, 42);
+
+    /* Failed CliInit leaves the number and the caller's lock alone. */
+    shell_result = -1;
+    shell_cli = -1;
+    CHECK((LONG)thunk_dos_SystemTagList(ctx, &cpu) == -1);
+    CHECK(m68k_read32(ctx, CLI_NUM) == 42);
+    CHECK(m68k_bptr_in(ctx, lock) == dir);
+
+    /* A BCPL shell with task number zero still took the directory. */
+    shell_cli = 0;
+    CHECK((LONG)thunk_dos_SystemTagList(ctx, &cpu) == -1);
+    CHECK(m68k_read32(ctx, CLI_NUM) == 0);
+    CHECK(m68k_bptr_in(ctx, lock) == BNULL);
+    shell_cli = 21;
+    shell_result = 17;
+}
+
 static void test_child_output(struct M68KEmuContext *ctx)
 {
     struct Registers cpu = { .d = {0, NAME, TAGS} };
@@ -1549,6 +1581,7 @@ int main(void)
     test_handler_kept(&ctx);
     test_error_report_args(&ctx);
     test_child_output(&ctx);
+    test_child_directory(&ctx);
     test_legacy_and_locks(&ctx);
     CHECK(!ctx.files);
 #if HAVE_FILE_PORTS
