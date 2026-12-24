@@ -795,12 +795,15 @@ static void tc_store(struct TrackDiskBase *tdb, struct TDU *tdu, UBYTE track)
 
 static void maybe_detect(struct TDU *tdu, struct TrackDiskBase *tdb)
 {
-        if (tdu->tdu_disktype == DT_UNDETECTED) {
-                /* Format is undetected after a disk change; the cached tracks
-                 * (if any) belong to the previous disk, so drop them. */
-                tc_invalidate(tdb);
+        if (tdu->tdu_disktype == DT_UNDETECTED)
                 td_detectformat(tdu, tdb);
-        }
+}
+
+static void clear_buffer(struct TrackDiskBase *tdb)
+{
+        tdb->td_buffer_unit = -1;
+        tdb->td_sectorbits = 0;
+        tdb->td_dirty = 0;
 }
 
 static UBYTE maybe_flush(struct TDU *tdu, struct TrackDiskBase *tdb, int track)
@@ -808,7 +811,7 @@ static UBYTE maybe_flush(struct TDU *tdu, struct TrackDiskBase *tdb, int track)
         if (tdb->td_buffer_unit != tdu->tdu_UnitNum || tdb->td_buffer_track != track) {
                 UBYTE err = 0;
                 err = td_flush(tdu, tdb);
-                td_clear(tdb);
+                clear_buffer(tdb);
                 return err;
         }
         return 0;
@@ -1011,9 +1014,8 @@ UBYTE td_write(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskBase *tdb)
 
 void td_clear(struct TrackDiskBase *tdb)
 {
-        tdb->td_buffer_unit = -1;
-        tdb->td_sectorbits = 0;
-        tdb->td_dirty = 0;
+        clear_buffer(tdb);
+        tc_invalidate(tdb);
 }
 
 UBYTE td_flush(struct TDU *tdu, struct TrackDiskBase *tdb)
@@ -1132,6 +1134,8 @@ void td_detectformat(struct TDU *tdu, struct TrackDiskBase *tdb)
     UBYTE track = 0;
     UBYTE cnt;
 
+    /* TestInsert calls us directly, bypassing maybe_detect. */
+    tc_invalidate(tdb);
     D(bug("detectformat HD=%d\n", tdu->tdu_hddisk ? 1 : 0));
     if (checkbuffer(tdu, tdb)) {
         tdu->tdu_disktype = DT_ADOS;
