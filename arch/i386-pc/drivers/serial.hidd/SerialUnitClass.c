@@ -699,35 +699,43 @@ BOOL set_baudrate(struct HIDDSerialUnitData * data, ULONG speed)
 static void common_serial_int_handler(struct class_static_data *csd,
                                       ULONG unitnum)
 {
-        UBYTE code = UART_IIR_NO_INT;
+        struct HIDDSerialUnitData *unit = csd->units[unitnum];
+        int pass;
 
-        if (csd->units[unitnum])
-                code = serial_inp(csd->units[unitnum], UART_IIR) & 0x07;
+        if (!unit)
+                return;
 
-        switch (code)
+        /* A pending cause can keep the edge-triggered IRQ asserted.
+         * Bound the work per unit in case the UART never clears it.
+         */
+        for (pass = 0; pass < 16; pass++)
         {
-                case UART_IIR_RLSI:
-                        (void)serial_inp(csd->units[unitnum], UART_LSR);
-                break;
+                UBYTE code = serial_inp(unit, UART_IIR);
 
-                case UART_IIR_RDI:
-                        if (csd->units[unitnum]) {
+                if (code & UART_IIR_NO_INT)
+                        break;
+
+                switch (code & UART_IIR_ID)
+                {
+                        case UART_IIR_RLSI:
+                                (void)serial_inp(unit, UART_LSR);
+                        break;
+
+                        case UART_IIR_RDI:
                                 AROS_UFC3(void, serialunit_receive_data,
-                                  AROS_UFCA(APTR               , csd->units[unitnum], A1),
-                                  AROS_UFCA(APTR               , NULL   , A5),
-                                  AROS_UFCA(struct ExecBase *  , SysBase, A6));
-                        }
-                break;
+                                  AROS_UFCA(APTR, unit, A1),
+                                  AROS_UFCA(APTR, NULL, A5),
+                                  AROS_UFCA(struct ExecBase *, SysBase, A6));
+                        break;
 
-                case UART_IIR_MSI:
-                        (void)serial_inp(csd->units[unitnum], UART_MSR);
-                break;
+                        case UART_IIR_MSI:
+                                (void)serial_inp(unit, UART_MSR);
+                        break;
 
-                case UART_IIR_THRI:
-                        if (csd->units[unitnum])
-                                if (0 == serialunit_write_more_data(csd->units[unitnum], NULL, SysBase))
-                                        (void)serial_inp(csd->units[unitnum], UART_IIR);
-                break;
+                        case UART_IIR_THRI:
+                                serialunit_write_more_data(unit, NULL, SysBase);
+                        break;
+                }
         }
 }
 
