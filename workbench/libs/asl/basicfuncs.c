@@ -792,6 +792,11 @@ BOOL HandleEvents(struct LayoutData *ld, struct AslReqInfo *reqinfo, struct AslB
                         break;
 
                     default:
+                        /* Drain and reply after the first terminal result.
+                           A later hook could turn Cancel into success. */
+                        if (terminated) {
+                            break;
+                        }
                         /* Call the requester specific hook to handle events */
                         ld->ld_Command = LDCMD_HANDLEEVENTS;
                         ld->ld_Event = imsg;
@@ -828,6 +833,10 @@ BOOL HandleEvents(struct LayoutData *ld, struct AslReqInfo *reqinfo, struct AslB
 
         while ((ld->ld_AppMsgPort) && (ld->ld_AppMsg = (struct AppMessage *) GetMsg(ld->ld_AppMsgPort)))
         {
+            if (terminated) {
+                ReplyMsg((struct Message *)ld->ld_AppMsg);
+                continue;
+            }
             ld->ld_Command = LDCMD_HANDLEAPPWINDOW;
             success = CallHookPkt( &(reqinfo->GadgetryHook), ld, ASLB(AslBase));
             ReplyMsg ((struct Message *) ld->ld_AppMsg);
