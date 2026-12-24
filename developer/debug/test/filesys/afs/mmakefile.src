@@ -24,7 +24,7 @@ USER_CPPFLAGS := -DAFS_INLINE_REQUESTERS=1
 USER_CPPFLAGS :=
 
 %build_progs mmake=test-filesys-afs-io \
-    files=io targetdir=$(AROS_TESTS)/filesys/afs
+    files="io diskfull" targetdir=$(AROS_TESTS)/filesys/afs
 
 #MM test-filesys-afs-notify : includes linklibs
 

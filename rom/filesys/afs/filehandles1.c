@@ -791,6 +791,15 @@ ULONG newcount = BLK_TABLE_END(volume)-(filekey-1);
         writeBlockDeferred(afsbase, volume, extension, BLK_CHECKSUM);
 }
 
+static SIPTR blockAllocationError(const struct Volume *volume)
+{
+    /* allocBlock() can also fail while accessing the bitmap. */
+    if (volume->usedblockscount == volume->countblocks - volume->bootblocks) {
+        return ERROR_DISK_FULL;
+    }
+    return ERROR_NO_FREE_STORE;
+}
+
 LONG writeData
         (
                 struct AFSBase *afsbase,
@@ -867,7 +876,7 @@ BOOL extensionModified = FALSE;
                                 extensionbuffer->flags &= ~BCF_USED;
                                 if (block == 0)
                                 {
-                                        *error = ERROR_NO_FREE_STORE;
+                                        *error = blockAllocationError(volume);
                                         return writtenbytes != 0 ? writtenbytes : ENDSTREAMCH; /* was   writtenbytes; */
                                 }
                                 extensionbuffer = getFreeCacheBlock(afsbase, volume,block);
@@ -929,7 +938,7 @@ BOOL extensionModified = FALSE;
                                                 0
                                         );
                                 extensionbuffer->flags &= ~BCF_USED;
-                                *error = ERROR_NO_FREE_STORE;
+                                *error = blockAllocationError(volume);
                                 return writtenbytes != 0 ? writtenbytes : ENDSTREAMCH; //was   writtenbytes;
                         }
                         previous = NULL;
