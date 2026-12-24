@@ -27,6 +27,7 @@ FILES  := test             \
           loginwindow      \
           busy             \
           textshorten      \
+          textcopy         \
           hideshow         \
           settings         \
           dynlist          \

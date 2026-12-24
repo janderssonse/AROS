@@ -123,7 +123,7 @@ static void muiDataStreamFromFormat(CONST_STRPTR format, APTR dataStream,  ULONG
 
     BUGS
         The 32-button array has no bounds check. More labels can overwrite
-        memory. A button-construction failure can leave a partial requester.
+        memory.
         On 32-bit AROS, one IPTR slot cannot preserve the full value of
         an eight-byte formatting argument during the packing step.
         Application return IDs are neither saved nor replayed. IDs from
@@ -272,7 +272,15 @@ static void muiDataStreamFromFormat(CONST_STRPTR format, APTR dataStream,  ULONG
                 }
 
                 if (!(req_but[num_gads] = SimpleButton(current)))
-                    break;
+                {
+                    /* The group does not own these buttons yet. */
+                    while (num_gads)
+                        MUI_DisposeObject(req_but[--num_gads]);
+                    FreeVec(gadgs);
+                    DoMethod(app, OM_REMMEMBER, (IPTR)req_wnd);
+                    MUI_DisposeObject(req_wnd);
+                    return 0;
+                }
                 num_gads++;
                 current = next;
             }

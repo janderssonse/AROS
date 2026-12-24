@@ -52,10 +52,8 @@
 *       does not report copy failure separately.
 *       Setup returns FALSE on Area failure, otherwise TRUE even if text-engine
 *       allocation fails. Bounds measurement tolerates NULL, but AskMinMax and
-*       Draw dereference the parsed object without checking it. Constructor copy
-*       failure may fall back to an empty string; construction fails only if
-*       either final string remains NULL. Repeated constructor string tags can
-*       leak earlier copies.
+*       Draw dereference the parsed object without checking it. Construction
+*       fails if either initial string cannot be copied.
 *       Draw calls Area, clips to the content rectangle and centers the parsed
 *       block vertically. Horizontal alignment comes from the text engine. Pure
 *       update requests return zero while the private update field is zero; this
@@ -104,9 +102,7 @@
 *       requests redraw without relayout. On copy failure the old value remains,
 *       yet the original tag is forwarded and can trigger notifications. Do not
 *       treat a notification as proof of successful replacement.
-*       At construction, NULL Contents tags are ignored; a failed copy can be
-*       replaced by the final empty-string fallback. Avoid repeated constructor
-*       Contents tags because earlier copies are not freed. Newline bytes create
+*       At construction, the last non-NULL Contents tag is used. Newline bytes create
 *       separate lines; text-engine escape sequences are interpreted.
 *
 */
@@ -131,10 +127,9 @@
 *       Each successful set destroys the old parsed text, copies the replacement
 *       into stored state, reparses while set up and requests redraw without
 *       relayout. Allocation failure retains the old value but does not suppress
-*       the forwarded notification tag. Repeated constructor tags overwrite
-*       earlier allocated pointers without freeing them. Supplying the current
-*       getter pointer to the setter is safe because duplication precedes
-*       release.
+*       the forwarded notification tag. The last constructor tag wins.
+*       Supplying the current getter pointer to the setter is safe because
+*       duplication precedes release.
 *
 */
 /****** Text.mui/MUIA_Text_HiChar ************
@@ -646,15 +641,14 @@ static BOOL is_shortened(struct MUI_TextData *data, Object *obj)
 OM_NEW
 **************************************************************************/
 /*
- * Construct Area and copy constructor strings/flags. Fall back to empty
- * strings for NULL final pointers; dispose partial object and return NULL
- * if either final copy is absent. Otherwise return object. Repeated string
- * tags leak old copies; no local notifications or parsing yet.
+ * Copy the final strings once, defaulting missing values to empty strings.
+ * Dispose the partial object if either copy fails.
  */
 IPTR Text__OM_NEW(struct IClass *cl, Object *obj, struct opSet *msg)
 {
     struct MUI_TextData *data;
     struct TagItem *tags, *tag;
+    CONST_STRPTR contents = "", preparse = "";
 
     obj = (Object *) DoSuperMethodA(cl, obj, (Msg) msg);
     if (!obj)
@@ -671,7 +665,7 @@ IPTR Text__OM_NEW(struct IClass *cl, Object *obj, struct opSet *msg)
         {
         case MUIA_Text_Contents:
             if (tag->ti_Data)
-                data->contents = StrDup((STRPTR) tag->ti_Data);
+                contents = (CONST_STRPTR)tag->ti_Data;
             break;
 
         case MUIA_Text_HiChar:
@@ -685,7 +679,7 @@ IPTR Text__OM_NEW(struct IClass *cl, Object *obj, struct opSet *msg)
             break;
 
         case MUIA_Text_PreParse:
-            data->preparse = StrDup((STRPTR) tag->ti_Data);
+            preparse = (CONST_STRPTR)tag->ti_Data;
             break;
 
         case MUIA_Text_SetMin:
@@ -707,10 +701,8 @@ IPTR Text__OM_NEW(struct IClass *cl, Object *obj, struct opSet *msg)
         }
     }
 
-    if (!data->preparse)
-        data->preparse = StrDup("");
-    if (!data->contents)
-        data->contents = StrDup("");
+    data->preparse = StrDup(preparse ? preparse : (CONST_STRPTR)"");
+    data->contents = StrDup(contents);
 
     if (!data->contents || !data->preparse)
     {
